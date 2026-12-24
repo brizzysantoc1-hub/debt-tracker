@@ -1,11 +1,19 @@
 name: Build DebtTracker APK
+
 on:
   workflow_dispatch: {}
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Unpack project archive
+        run: |
+          unzip -o "Folder 1.zip"
+          if [ -d "Folder 1" ]; then
+            cp -rn "Folder 1/." .
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 20
