@@ -5,7 +5,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -24,17 +24,41 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Remove contacts plugin before install
+        run: |
+          node -e '
+            const fs = require("fs");
+            if (fs.existsSync("package.json")) {
+              const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+              for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+                if (pkg[section] && pkg[section]["@capacitor-community/contacts"]) {
+                  delete pkg[section]["@capacitor-community/contacts"];
+                }
+              }
+              fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            }
+          '
+          rm -rf node_modules/@capacitor-community/contacts
       - run: npm install
-      - run: npx cap sync android
+      - name: Clean contacts references and sync Android
+        run: |
+          if [ -f "android/capacitor.settings.gradle" ]; then
+            grep -v "capacitor-community-contacts" android/capacitor.settings.gradle > android/capacitor.settings.gradle.tmp || true
+            mv android/capacitor.settings.gradle.tmp android/capacitor.settings.gradle
+          fi
+          npx cap sync android
       - name: Build Debug APK
         working-directory: android
         run: |
+          pwd
+          ls -la
+          echo "ANDROID_HOME=$ANDROID_HOME"
           if [ -f "gradlew" ]; then
             sed -i 's/\r$//' gradlew
             chmod +x gradlew
-            ./gradlew assembleDebug --stacktrace
+            ./gradlew assembleDebug --stacktrace --info | tail -n 120
           else
-            gradle assembleDebug --stacktrace
+            gradle assembleDebug --stacktrace --info | tail -n 120
           fi
       - uses: actions/upload-artifact@v4
         with:
