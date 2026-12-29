@@ -14,7 +14,20 @@ jobs:
 
       - name: Unpack project archive
         run: |
-          unzip -o "Folder 1.zip"
+          if [ -f "Folder 1.zip" ]; then
+            unzip -o "Folder 1.zip" -d _unpacked
+            PKG_FILE=$(find _unpacked -maxdepth 4 -name "package.json" | head -n 1)
+            if [ -n "$PKG_FILE" ]; then
+              SRC_DIR=$(dirname "$PKG_FILE")
+              echo "Moving project from $SRC_DIR to repo root"
+              cp -rn "$SRC_DIR"/. .
+            else
+              echo "No package.json inside Folder 1.zip; copying contents"
+              cp -rn _unpacked/. .
+            fi
+            rm -rf _unpacked
+          fi
+          ls -la
 
       - uses: actions/setup-node@v4
         with:
@@ -25,44 +38,47 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Remove contacts plugin before install
+      - name: Install dependencies if package.json exists
         run: |
-          node -e '
-            const fs = require("fs");
-            if (fs.existsSync("package.json")) {
+          if [ -f "package.json" ]; then
+            node -e '
+              const fs = require("fs");
               const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-              for (const section of ["dependencies", "devDependencies"]) {
-                if (pkg[section] && pkg[section]["@capacitor-community/contacts"]) {
-                  delete pkg[section]["@capacitor-community/contacts"];
+              for (const s of ["dependencies", "devDependencies"]) {
+                if (pkg[s] && pkg[s]["@capacitor-community/contacts"]) {
+                  delete pkg[s]["@capacitor-community/contacts"];
                 }
               }
               fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
-            }
-          '
-          rm -rf node_modules/@capacitor-community/contacts
+            '
+            rm -rf node_modules/@capacitor-community/contacts
+            npm install --no-audit --no-fund
+          else
+            echo "No package.json found — skipping npm install"
+          fi
 
-      - run: npm install
-
-      - name: Clean contacts references and sync Android
+      - name: Sync Android if Capacitor is present
         run: |
           if [ -f "android/capacitor.settings.gradle" ]; then
-            grep -v "capacitor-community-contacts" android/capacitor.settings.gradle > android/capacitor.settings.gradle.tmp
+            grep -v "capacitor-community-contacts" android/capacitor.settings.gradle > android/capacitor.settings.gradle.tmp || true
             mv android/capacitor.settings.gradle.tmp android/capacitor.settings.gradle
           fi
-          npx cap sync android
+          if [ -f "package.json" ] && [ -d "android" ]; then
+            npx cap sync android || true
+          fi
 
       - name: Build Debug APK
         working-directory: android
         run: |
           pwd
           ls -la
-          echo "ANDROID_HOME=$ANDROID_HOME"
           if [ -f "gradlew" ]; then
             sed -i 's/\r$//' gradlew
             chmod +x gradlew
-            ./gradlew assembleDebug --stacktrace --info | tail -n 120
+            ./gradlew assembleDebug --stacktrace
           else
-            gradle assembleDebug --stacktrace --info | tail -n 120
+            echo "ERROR: android/gradlew not found. Commit the Capacitor android/ folder to the repo."
+            exit 1
           fi
 
       - uses: actions/upload-artifact@v4
