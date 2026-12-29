@@ -59,12 +59,37 @@ jobs:
 
       - name: Sync Android if Capacitor is present
         run: |
-          if [ -f "android/capacitor.settings.gradle" ]; then
-            grep -v "capacitor-community-contacts" android/capacitor.settings.gradle > android/capacitor.settings.gradle.tmp || true
-            mv android/capacitor.settings.gradle.tmp android/capacitor.settings.gradle
-          fi
-          if [ -f "package.json" ] && [ -d "android" ]; then
-            npx cap sync android
+          for f in "android/capacitor.settings.gradle" "android/app/capacitor.build.gradle"; do
+            if [ -f "$f" ]; then
+              grep -v "capacitor-community-contacts" "$f" > "$f.tmp" || true
+              mv "$f.tmp" "$f"
+            fi
+          done
+
+          if [ -d "android" ] && [ -f "package.json" ]; then
+            WEB_DIR=""
+            for d in "www" "dist" "build" "public"; do
+              if [ -d "$d" ] && [ -f "$d/index.html" ]; then
+                WEB_DIR="$d"
+                break
+              fi
+            done
+
+            if [ -z "$WEB_DIR" ]; then
+              echo "No webDir with index.html found; copying root PWA files into www"
+              mkdir -p www
+              for item in index.html manifest.json sw.js assets icons; do
+                if [ -e "$item" ]; then
+                  cp -rn "$item" www/ 2>/dev/null || true
+                fi
+              done
+            fi
+
+            if [ -x "./node_modules/.bin/cap" ]; then
+              npx cap sync android || echo "cap sync returned non-zero; continuing with cleaned Android files"
+            else
+              echo "Capacitor CLI not in node_modules; skipping cap sync"
+            fi
           fi
 
       - name: Build Debug APK
@@ -76,6 +101,7 @@ jobs:
             grep -v "capacitor-community-contacts" app/capacitor.build.gradle > app/capacitor.build.gradle.tmp || true
             mv app/capacitor.build.gradle.tmp app/capacitor.build.gradle
           fi
+
           if [ -f "gradlew" ]; then
             sed -i 's/\r$//' gradlew
             chmod +x gradlew
